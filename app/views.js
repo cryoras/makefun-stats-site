@@ -1,18 +1,26 @@
-// DataNusa — tampilan per halaman (hash routes).
-// Setiap view mengembalikan { html, mount } — mount memasang kontrol
-// (urutkan tabel, filter cari, pilih rentang tahun, bandingkan provinsi)
-// setelah HTML dimasukkan ke <main>. Semua angka berasal dari data.js.
-import { DATA, series, fmt, density } from './data.js';
-import { barChart, lineChart, donutChart, pyramid, groupedBars } from './charts.js';
+// DataNusa v2 — tampilan per halaman (hash routes).
+// Setiap view mengembalikan { html, mount }. Semua angka berasal dari
+// data.js dan semuanya NYATA (BPS / Kemenkes / Bank Dunia); tiap bagian
+// mencantumkan sumbernya. Indikator yang tidak terverifikasi tidak
+// ditampilkan (lihat Tentang Data).
+import { DATA, fmt, provGrowth, last } from './data.js';
+import { barChart, lineChart, donutChart, hBarChart } from './charts.js';
+import { animateCharts } from './anim.js';
 
-const SRC = `<p class="src">Sumber: ${DATA.meta.source}, 2015–2025. ${DATA.meta.note}</p>`;
-
-function kpi(label, value, sub) {
-  return `<article class="kpi"><p class="kpi-label">${label}</p><p class="kpi-value">${value}</p><p class="kpi-sub">${sub}</p></article>`;
+function srcLine(text) {
+  return `<p class="src">Sumber: ${text}</p>`;
 }
 
-function section(title, intro, inner) {
-  return `<section class="panel"><h2>${title}</h2>${intro ? `<p class="lede">${intro}</p>` : ''}${inner}${SRC}</section>`;
+// Kartu KPI dengan count-up anime.js: data-value = angka mentah,
+// data-decimals, data-prefix, data-suffix. Teks awal sudah berisi nilai
+// akhir, jadi tanpa JS pun angkanya tetap benar.
+function kpi(label, value, decimals, sub, opts = {}) {
+  const shown = `${opts.prefix || ''}${fmt(value, decimals)}${opts.suffix || ''}`;
+  return `<article class="kpi"><p class="kpi-label">${label}</p><p class="kpi-value" data-count="1" data-value="${value}" data-decimals="${decimals}" data-prefix="${opts.prefix || ''}" data-suffix="${opts.suffix || ''}">${shown}</p><p class="kpi-sub">${sub}</p></article>`;
+}
+
+function section(title, intro, inner, src) {
+  return `<section class="panel"><h2>${title}</h2>${intro ? `<p class="lede">${intro}</p>` : ''}${inner}${src ? srcLine(src) : ''}</section>`;
 }
 
 // ---- Tabel generik: klik header untuk mengurutkan, kotak cari untuk memfilter.
@@ -44,7 +52,6 @@ function mountTable(root, id, cols, rows, opts = {}) {
       const needle = query.toLowerCase();
       list = list.filter((r) => cols.some((c) => String(c.raw ? c.raw(r) : r[c.key]).toLowerCase().includes(needle)));
     }
-    const col = cols.find((c) => c.key === sortKey);
     list.sort((a, b) => {
       const av = a[sortKey];
       const bv = b[sortKey];
@@ -59,7 +66,6 @@ function mountTable(root, id, cols, rows, opts = {}) {
       th.classList.toggle('sorted', th.dataset.key === sortKey);
       th.querySelector('.sort-arrow').textContent = th.dataset.key === sortKey ? (sortDir === 1 ? '▲' : '▼') : '';
     });
-    void col;
   }
 
   table.querySelectorAll('th').forEach((th) => {
@@ -67,7 +73,6 @@ function mountTable(root, id, cols, rows, opts = {}) {
       if (sortKey === th.dataset.key) sortDir *= -1;
       else {
         sortKey = th.dataset.key;
-        // Kolom angka: klik pertama menampilkan nilai terbesar dulu.
         sortDir = cols.find((c) => c.key === sortKey)?.num ? -1 : 1;
       }
       render();
@@ -87,71 +92,81 @@ function mountTable(root, id, cols, rows, opts = {}) {
   render();
 }
 
-// ---- Tombol rentang tahun untuk grafik.
-function rangeButtons(id) {
+// ---- Tombol rentang tahun untuk grafik (dihitung dari tahun seri itu sendiri).
+function rangeButtons(points) {
+  const ys = points.map((p) => p.year);
+  const lo = Math.min(...ys);
+  const hi = Math.max(...ys);
+  const mid = Math.floor((lo + hi) / 2);
   return `<div class="range" role="group" aria-label="Rentang tahun">
-    <button type="button" data-range="all" class="active">2015–2025</button>
-    <button type="button" data-range="2015-2020">2015–2020</button>
-    <button type="button" data-range="2021-2025">2021–2025</button>
+    <button type="button" data-range="all" class="active">${lo}–${hi}</button>
+    <button type="button" data-range="${lo}-${mid}">${lo}–${mid}</button>
+    <button type="button" data-range="${mid + 1}-${hi}">${mid + 1}–${hi}</button>
   </div>`;
 }
 
 function mountRange(root, id, points, draw) {
   const box = root.querySelector(`#${id}`);
-  // Tombol hanya yang satu kelompok dengan grafik ini (satu <section>).
-  const buttons = box.closest('section').querySelectorAll(`[data-range]`);
+  const buttons = box.closest('section').querySelectorAll('[data-range]');
   function apply(range) {
     let pts = points;
-    if (range === '2015-2020') pts = points.filter((p) => p.year <= 2020);
-    if (range === '2021-2025') pts = points.filter((p) => p.year >= 2021);
-    box.innerHTML = draw(pts);
+    if (range !== 'all') {
+      const [a, b] = range.split('-').map(Number);
+      pts = points.filter((p) => p.year >= a && p.year <= b);
+    }
+    // Lebar grafik = lebar wadah sebenarnya (px), agar teks SVG tetap
+    // terbaca di ponsel (viewBox 640 yang diskalakan ke 350px membuat
+    // label mengecil tak terbaca — masalah v1).
+    box.innerHTML = draw(pts, box.clientWidth || 640);
     buttons.forEach((b) => b.classList.toggle('active', b.dataset.range === range));
+    animateCharts(box);
   }
   buttons.forEach((b) => b.addEventListener('click', () => apply(b.dataset.range)));
   apply('all');
 }
 
 const Y = (p) => String(p.year);
-const TIP = (u) => (v) => `${fmt(v)} ${u}`;
+const SRC_BPS = 'BPS (Badan Pusat Statistik). Diperiksa 27 November 2026 — rincian tiap angka di halaman Tentang Data.';
 
 // ================= BERANDA =================
 export function viewHome() {
-  const k = DATA.key2025;
-  const top5 = [...DATA.provinces].sort((a, b) => b.pop - a.pop).slice(0, 5);
+  const pop = last(DATA.population);
+  const top5 = [...DATA.provinces].sort((a, b) => b.pop2024 - a.pop2024).slice(0, 5);
   const html = `
   <section class="hero">
     <h1>Statistik Indonesia,<br>dalam satu tempat.</h1>
-    <p class="lede">DataNusa merangkum angka-angka penting Indonesia — penduduk, ekonomi, tenaga kerja, pendidikan, dan kesehatan — dalam grafik dan tabel yang bisa dijelajahi, 2015 sampai 2025.</p>
-    <p class="hero-note">Semua angka di situs ini adalah estimasi ilustratif, bukan data resmi. Lihat <a href="#/tentang">Tentang data</a>.</p>
+    <p class="lede">DataNusa merangkum angka-angka penting Indonesia — penduduk, ekonomi, tenaga kerja, pendidikan, dan kesehatan — dalam grafik dan tabel yang bisa dijelajahi. Semua angka nyata dari BPS, Kementerian Kesehatan, dan Bank Dunia.</p>
+    <p class="hero-note">Setiap angka mencantumkan sumbernya. Lihat <a href="#/tentang">Tentang data</a>.</p>
     <nav class="quick" aria-label="Jelajahi topik">
       <a href="#/populasi">Penduduk</a><a href="#/ekonomi">Ekonomi</a><a href="#/tenaga-kerja">Tenaga kerja</a>
       <a href="#/pendidikan">Pendidikan</a><a href="#/kesehatan">Kesehatan</a><a href="#/provinsi">Bandingkan provinsi</a>
     </nav>
   </section>
-  <section class="kpis" aria-label="Indikator utama 2025">
-    ${kpi('Penduduk 2025', `${fmt(k.population)} jt`, 'tumbuh 0,7% dari 2024')}
-    ${kpi('PDB 2025', `Rp ${fmt(k.gdp, 0)} trln`, `Rp ${fmt(k.gdpPerCapita)} jt per kapita`)}
-    ${kpi('Pengangguran', `${fmt(k.unemployment, 2)}%`, 'terendah dalam satu dekade')}
-    ${kpi('Harapan hidup', `${fmt(k.lifeExpectancy)} thn`, 'naik dari 71,1 thn (2015)')}
-    ${kpi('Melek huruf 15+', `${fmt(k.literacy)}%`, 'dari 95,2% pada 2015')}
-    ${kpi('Kemiskinan', `${fmt(k.poverty)}%`, 'dari 11,22% pada 2015')}
+  <section class="kpis" aria-label="Indikator utama">
+    ${kpi('Penduduk, pertengahan 2025', pop.value, 2, 'BPS, proyeksi penduduk 2020–2050', { suffix: ' jt' })}
+    ${kpi('PDB 2024', last(DATA.gdpNominal).value, 0, 'PDB per kapita Rp 78,62 jt', { prefix: 'Rp ', suffix: ' trln' })}
+    ${kpi('Pertumbuhan ekonomi 2025', last(DATA.gdpGrowth).value, 2, 'dari 5,03% pada 2024', { suffix: '%' })}
+    ${kpi('Pengangguran, Agt 2025', last(DATA.unemploymentAug).value, 2, 'TPT Agustus (Sakernas)', { suffix: '%' })}
+    ${kpi('IPM 2025', last(DATA.hdi).value, 2, 'dari 72,81 pada 2020', {})}
+    ${kpi('Kemiskinan, Mar 2025', last(DATA.povertyMar).value, 2, '23,85 juta jiwa', { suffix: '%' })}
   </section>
-  ${section('Penduduk 2015–2025', 'Jumlah penduduk terus tumbuh, tetapi laju pertumbuhannya melambat dari sekitar 1,2% per tahun menjadi 0,7%.', `
+  ${section('Penduduk 2020–2025', 'Jumlah penduduk pertengahan tahun terus tumbuh. Tahun 2021 tidak ditampilkan karena nilainya tidak terverifikasi dari sumber yang diperiksa.', `
     <div class="chart" id="home-pop"></div>
-    <p class="chart-note">Dalam juta jiwa. Arahkan kursor ke batang untuk melihat nilainya.</p>`)}
-  ${section('Provinsi terpadat', 'Lima provinsi terpadat dihuni hampir setengah penduduk Indonesia; tiga di antaranya ada di Pulau Jawa.', `
-    <table class="data"><thead><tr><th>Provinsi</th><th class="num">Penduduk (jt)</th><th class="num">Kepadatan (jiwa/km²)</th></tr></thead>
-    <tbody>${top5.map((p) => `<tr><td>${p.name}</td><td class="num">${fmt(p.pop)}</td><td class="num">${density(p).toLocaleString('id-ID')}</td></tr>`).join('')}</tbody></table>
-    <p><a href="#/populasi">Lihat semua provinsi &rarr;</a></p>`)}
+    <p class="chart-note">Dalam juta jiwa. Arahkan kursor ke batang untuk melihat nilainya.</p>`, 'BPS — Sensus Penduduk 2020; tabel "Jumlah Penduduk Pertengahan Tahun"; proyeksi penduduk 2020–2050.')}
+  ${section('Provinsi terpadat, 2024', 'Lima provinsi terpadat dihuni hampir setengah penduduk Indonesia; tiga di antaranya ada di Pulau Jawa.', `
+    <div class="table-wrap"><table class="data"><thead><tr><th>Provinsi</th><th class="num">Penduduk 2024 (jt)</th><th class="num">Tumbuh 2023–2024</th></tr></thead>
+    <tbody>${top5.map((p) => `<tr><td>${p.name}</td><td class="num">${fmt(p.pop2024, 2)}</td><td class="num">+${fmt(provGrowth(p), 2)}%</td></tr>`).join('')}</tbody></table></div>
+    <p><a href="#/populasi">Lihat semua provinsi &rarr;</a></p>`, 'BPS, jumlah penduduk menurut provinsi 2023–2024. Pertumbuhan dihitung dari kedua angka tersebut.')}
   ${section('Sorotan terbaru', 'Perkembangan yang paling menonjol dari data 2024–2025.', `
-    <ul class="highlights">${DATA.highlights.map((h) => `<li><strong>${h.year}</strong> — ${h.text}</li>`).join('')}</ul>`)}
+    <ul class="highlights">${DATA.highlights.map((h) => `<li><strong>${h.year}</strong> — ${h.text}</li>`).join('')}</ul>`, SRC_BPS)}
   `;
   return {
     html,
     mount(root) {
-      root.querySelector('#home-pop').innerHTML = barChart(
-        series('population').map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value)} juta jiwa` })),
-        { label: 'Penduduk Indonesia 2015–2025', fmtY: (v) => `${Math.round(v)}`, showValues: false },
+      const homePop = root.querySelector('#home-pop');
+      homePop.innerHTML = barChart(
+        DATA.population.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 2)} juta jiwa` })),
+        { width: homePop.clientWidth || 640, label: 'Penduduk Indonesia (juta jiwa)', fmtY: (v) => `${Math.round(v)}`, showValues: false },
       );
     },
   };
@@ -159,216 +174,177 @@ export function viewHome() {
 
 // ================= PENDUDUK =================
 export function viewPopulasi() {
-  const provRows = DATA.provinces.map((p) => ({ ...p, dens: density(p) }));
+  const provRows = DATA.provinces.map((p) => ({ ...p, growth: provGrowth(p) }));
   const html = `
   <h1>Penduduk</h1>
-  <p class="lede">283,5 juta jiwa pada 2025 — negara keempat terpadat di dunia. Jawa masih menjadi pulau terpadat, sementara Papua paling jarang penduduknya.</p>
-  ${section('Pertumbuhan penduduk', 'Penduduk bertambah sekitar 2–3 juta jiwa setiap tahun, dengan laju yang perlahan menurun.', `
-    ${rangeButtons('pop-range')}
-    <div class="chart" id="pop-chart"></div>`)}
-  ${section('Piramida penduduk 2025', 'Penduduk usia produktif (15–64 tahun) mencapai 69% dari total — bonus demografi yang masih berjalan.', `
-    <div class="chart">${pyramid(DATA.ageGroups)}</div>
-    <p class="chart-note">Persen dari total penduduk. Biru: laki-laki, kuning: perempuan.</p>`)}
-  ${section('Penduduk menurut provinsi', 'Klik header kolom untuk mengurutkan; ketik di kotak cari untuk memfilter provinsi.', `
+  <p class="lede">284,44 juta jiwa pada pertengahan 2025 — negara keempat terpadat di dunia. Jawa masih menjadi pulau terpadat; tiga provinsi terpadat semuanya ada di Jawa.</p>
+  ${section('Pertumbuhan penduduk', 'Penduduk pertengahan tahun bertambah sekitar 3 juta jiwa setiap tahun.', `
+    ${rangeButtons(DATA.population)}
+    <div class="chart" id="pop-chart"></div>
+    <p class="chart-note">Tahun 2021 tidak ditampilkan: nilainya tidak terverifikasi dari sumber yang diperiksa.</p>`, 'BPS — Sensus Penduduk 2020; tabel "Jumlah Penduduk Pertengahan Tahun"; proyeksi penduduk 2020–2050.')}
+  ${section('Penduduk menurut provinsi, 2023–2024', 'Klik header kolom untuk mengurutkan; ketik di kotak cari untuk memfilter provinsi. Tabel ini memuat 29 dari 38 provinsi — sembilan provinsi lainnya tidak tercantum karena nilai 2024-nya tidak terverifikasi dari sumber yang diperiksa.', `
     ${tableBlock('prov-table',
       [
         { key: 'name', label: 'Provinsi' },
-        { key: 'pop', label: 'Penduduk (jt)', num: true, fmt: (v) => fmt(v) },
-        { key: 'area', label: 'Luas (km²)', num: true, fmt: (v) => v.toLocaleString('id-ID') },
-        { key: 'dens', label: 'Kepadatan (jiwa/km²)', num: true, fmt: (v) => v.toLocaleString('id-ID') },
+        { key: 'pop2023', label: 'Penduduk 2023 (jt)', num: true, fmt: (v) => fmt(v, 2) },
+        { key: 'pop2024', label: 'Penduduk 2024 (jt)', num: true, fmt: (v) => fmt(v, 2) },
+        { key: 'growth', label: 'Tumbuh (%)', num: true, fmt: (v) => `+${fmt(v, 2)}` },
       ],
-      provRows, { search: 'nama provinsi…', defaultSort: 'pop', defaultDir: -1 })}`)}
+      provRows, { search: 'nama provinsi…', defaultSort: 'pop2024', defaultDir: -1 })}`, 'BPS, jumlah penduduk menurut provinsi 2023–2024. Pertumbuhan dihitung.')}
   `;
   return {
     html,
     mount(root) {
-      mountRange(root, 'pop-chart', series('population').map((p) => ({ ...p, label: Y(p), tip: `${fmt(p.value)} juta jiwa`, short: fmt(p.value) })),
-        (pts) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: p.tip, short: p.short })), { label: 'Penduduk Indonesia', fmtY: (v) => `${Math.round(v)} jt`, showValues: true }));
+      mountRange(root, 'pop-chart', DATA.population,
+        (pts, w) => barChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 2)} juta jiwa`, short: fmt(p.value, 2) })), { width: w, label: 'Penduduk Indonesia (juta jiwa)', fmtY: (v) => `${Math.round(v)}`, showValues: true }));
       mountTable(root, 'prov-table', [
         { key: 'name', label: 'Provinsi' },
-        { key: 'pop', label: 'Penduduk (jt)', num: true, fmt: (v) => fmt(v) },
-        { key: 'area', label: 'Luas (km²)', num: true, fmt: (v) => v.toLocaleString('id-ID') },
-        { key: 'dens', label: 'Kepadatan (jiwa/km²)', num: true, fmt: (v) => v.toLocaleString('id-ID') },
-      ], provRows, { defaultSort: 'pop', defaultDir: -1 });
+        { key: 'pop2023', label: 'Penduduk 2023 (jt)', num: true, fmt: (v) => fmt(v, 2) },
+        { key: 'pop2024', label: 'Penduduk 2024 (jt)', num: true, fmt: (v) => fmt(v, 2) },
+        { key: 'growth', label: 'Tumbuh (%)', num: true, fmt: (v) => `+${fmt(v, 2)}` },
+      ], provRows, { defaultSort: 'pop2024', defaultDir: -1 });
     },
   };
 }
 
 // ================= EKONOMI =================
 export function viewEkonomi() {
-  const k = DATA.key2025;
+  const t = DATA.trade2024;
   const html = `
   <h1>Ekonomi</h1>
-  <p class="lede">PDB Indonesia mencapai Rp 23.250 triliun pada 2025. Industri pengolahan tetap menjadi penyumbang terbesar, diikuti perdagangan dan pertanian.</p>
-  <section class="kpis" aria-label="Indikator ekonomi 2025">
-    ${kpi('PDB 2025', `Rp ${fmt(k.gdp, 0)} trln`, 'naik 5,0% dari 2024')}
-    ${kpi('PDB per kapita', `Rp ${fmt(k.gdpPerCapita)} jt`, 'sekitar US$ 5.100')}
-    ${kpi('Ekspor', `US$ ${fmt(k.exports, 0)} m`, 'barang, 2025')}
-    ${kpi('Impor', `US$ ${fmt(k.imports, 0)} m`, `surplus US$ ${fmt(k.exports - k.imports, 0)} m`)}
-    ${kpi('Inflasi 2025', `${fmt(k.inflation)}%`, 'dari 5,51% pada 2022')}
-    ${kpi('Kemiskinan', `${fmt(k.poverty)}%`, '25,2 juta jiwa')}
+  <p class="lede">PDB Indonesia mencapai Rp 22.139 triliun pada 2024, dengan PDB per kapita Rp 78,62 juta. Ekonomi tumbuh 5,11% pada 2025.</p>
+  <section class="kpis" aria-label="Indikator ekonomi">
+    ${kpi('PDB 2024', last(DATA.gdpNominal).value, 0, 'naik dari Rp 20.892 trln (2023)', { prefix: 'Rp ', suffix: ' trln' })}
+    ${kpi('PDB per kapita 2024', DATA.gdpPc2024.idr, 2, `US$ ${fmt(DATA.gdpPc2024.usd, 0)}`, { prefix: 'Rp ', suffix: ' jt' })}
+    ${kpi('Ekspor barang 2024', t.exports, 1, 'Bank Dunia WDI / BPS', { prefix: 'US$ ', suffix: ' m' })}
+    ${kpi('Impor barang 2024', t.imports, 1, `surplus US$ ${fmt(t.surplus, 1)} m`, { prefix: 'US$ ', suffix: ' m' })}
+    ${kpi('Inflasi Des 2025', last(DATA.inflationDec).value, 2, 'year-on-year, dari 1,57% (Des 2024)', { suffix: '%' })}
+    ${kpi('Kemiskinan Mar 2025', last(DATA.povertyMar).value, 2, '23,85 juta jiwa', { suffix: '%' })}
   </section>
-  ${section('PDB 2015–2025', 'PDB sempat turun pada 2020 saat pandemi, lalu pulih dan tumbuh di atas Rp 20.000 triliun sejak 2023.', `
-    ${rangeButtons('gdp-range')}
-    <div class="chart" id="gdp-chart"></div>`)}
-  ${section('PDB menurut lapangan usaha, 2025', 'Jasa lainnya mencakup pemerintahan, kesehatan, dan pendidikan; industri pengolahan tetap yang terbesar.', `
-    <div class="chart" id="sector-chart"></div>
-    <table class="data"><thead><tr><th>Lapangan usaha</th><th class="num">Pangsa PDB</th></tr></thead>
-    <tbody>${DATA.sectors.map((s) => `<tr><td>${s.name}</td><td class="num">${fmt(s.share)}%</td></tr>`).join('')}</tbody></table>`)}
-  ${section('Inflasi 2015–2025', 'Inflasi melonjak ke 5,51% pada 2022, lalu kembali ke kisaran 1–3%.', `
-    ${rangeButtons('inf-range')}
-    <div class="chart" id="inf-chart"></div>`)}
+  ${section('PDB nominal 2019–2024', 'PDB sempat turun pada 2020 saat pandemi, lalu pulih dan tumbuh di atas Rp 20.000 triliun sejak 2023.', `
+    ${rangeButtons(DATA.gdpNominal)}
+    <div class="chart" id="gdp-chart"></div>`, 'BPS — PDB atas dasar harga berlaku. 2024: Rp 22.138,96 triliun.')}
+  ${section('Pertumbuhan ekonomi 2019–2025', 'Kontraksi −2,07% pada 2020, lalu tumbuh sekitar 5% per tahun sejak 2022.', `
+    ${rangeButtons(DATA.gdpGrowth)}
+    <div class="chart" id="growth-chart"></div>`, SRC_BPS)}
+  ${section('Inflasi Desember (yoy) 2019–2025', 'Inflasi melonjak ke 5,51% pada Desember 2022, lalu kembali ke kisaran 1–3%. Angka ini adalah inflasi Desember year-on-year, bukan rata-rata tahunan.', `
+    ${rangeButtons(DATA.inflationDec)}
+    <div class="chart" id="inf-chart"></div>`, 'BPS (via Jakarta Globe & Bank Indonesia).')}
+  ${section('Perdagangan barang 2024', 'Indonesia mencatat surplus perdagangan barang US$ 31,0 miliar pada 2024.', `
+    <table class="data"><thead><tr><th>Arus</th><th class="num">Nilai (US$ miliar)</th></tr></thead>
+    <tbody><tr><td>Ekspor (fob)</td><td class="num">${fmt(t.exports, 1)}</td></tr><tr><td>Impor (cif)</td><td class="num">${fmt(t.imports, 1)}</td></tr><tr><td><strong>Surplus (dihitung)</strong></td><td class="num"><strong>${fmt(t.surplus, 1)}</strong></td></tr></tbody></table>`, 'Bank Dunia, World Development Indicators (barang, US$ berjalan). Surplus = ekspor − impor.')}
   `;
   return {
     html,
     mount(root) {
-      mountRange(root, 'gdp-chart', series('gdp').map((p) => ({ ...p, label: Y(p), tip: `Rp ${fmt(p.value, 0)} triliun` })),
-        (pts) => barChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: p.tip, short: p.short })), { label: 'PDB Indonesia', fmtY: (v) => `Rp ${Math.round(v).toLocaleString('id-ID')}`, padL: 74, showValues: false }));
-      root.querySelector('#sector-chart').innerHTML = barChart(
-        DATA.sectors.map((s) => ({ label: s.name.split(' ')[0], value: s.share, tip: `${s.name}: ${fmt(s.share)}%`, short: `${fmt(s.share)}%` })),
-        { label: 'Pangsa PDB menurut lapangan usaha 2025', fmtY: (v) => `${Math.round(v)}%`, showValues: true });
-      mountRange(root, 'inf-chart', series('inflation').map((p) => ({ ...p, label: Y(p), tip: `${fmt(p.value, 2)}%`, short: `${fmt(p.value, 2)}%` })),
-        (pts) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: p.tip, short: p.short })), { label: 'Inflasi Indonesia', fmtY: (v) => `${v.toFixed(1)}%`, color: '#d95f4b', showValues: true }));
+      mountRange(root, 'gdp-chart', DATA.gdpNominal,
+        (pts, w) => barChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: `Rp ${fmt(p.value, 0)} triliun` })), { width: w, label: 'PDB nominal Indonesia (Rp triliun)', fmtY: (v) => `Rp ${Math.round(v).toLocaleString('id-ID')}`, padL: 74, showValues: false }));
+      mountRange(root, 'growth-chart', DATA.gdpGrowth,
+        (pts, w) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 2)}%`, short: `${fmt(p.value, 2)}%` })), { width: w, label: 'Pertumbuhan ekonomi (% yoy)', fmtY: (v) => `${v.toFixed(1)}%`, color: '#3d8b5f', showValues: true }));
+      mountRange(root, 'inf-chart', DATA.inflationDec,
+        (pts, w) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 2)}%`, short: `${fmt(p.value, 2)}%` })), { width: w, label: 'Inflasi Desember yoy (%)', fmtY: (v) => `${v.toFixed(1)}%`, color: '#d95f4b', showValues: true }));
     },
   };
 }
 
 // ================= TENAGA KERJA =================
 export function viewTenagaKerja() {
-  const k = DATA.key2025;
+  const l = DATA.labourFeb2025;
+  const other = 100 - l.agriculture - l.trade; // sisa lapangan usaha (dihitung)
   const html = `
   <h1>Tenaga kerja</h1>
-  <p class="lede">Angkatan kerja 153,0 juta orang pada 2025. Pengangguran turun ke 4,85%, tetapi hampir 60% pekerja masih berada di sektor informal.</p>
-  <section class="kpis" aria-label="Indikator tenaga kerja 2025">
-    ${kpi('Angkatan kerja', `${fmt(k.labourForce)} jt`, 'dari 122,4 jt pada 2015')}
-    ${kpi('Pengangguran', `${fmt(k.unemployment, 2)}%`, '7,4 jt orang menganggur')}
-    ${kpi('Pekerja formal', `${fmt(DATA.formalShare)}%`, 'pekerja informal 59,8%')}
-    ${kpi('Pertanian', `${fmt(DATA.employment[0].share)}%`, 'lapangan kerja terbesar')}
+  <p class="lede">Angkatan kerja 153,05 juta orang pada Februari 2025. Pengangguran 4,76% pada Februari 2025 dan 4,85% pada Agustus 2025 — tetapi 59,4% pekerja masih berada di sektor informal.</p>
+  <section class="kpis" aria-label="Indikator tenaga kerja">
+    ${kpi('Angkatan kerja Feb 2025', l.labourForce, 2, 'TPAK 70,60%', { suffix: ' jt' })}
+    ${kpi('Pengangguran Feb 2025', l.tpt, 2, '7,28 jt orang menganggur', { suffix: '%' })}
+    ${kpi('Pekerja formal', l.formal, 1, 'pekerja informal 59,4%', { suffix: '%' })}
+    ${kpi('Pekerja di pertanian', l.agriculture, 2, 'lapangan kerja terbesar', { suffix: '%' })}
   </section>
-  ${section('Tingkat pengangguran terbuka', 'Pengangguran melonjak ke 7,07% pada 2020, lalu turun setiap tahun hingga 4,85% pada 2025.', `
-    ${rangeButtons('unemp-range')}
-    <div class="chart" id="unemp-chart"></div>`)}
-  ${section('Pekerja menurut lapangan usaha, 2025', 'Pertanian masih menyerap pekerja terbanyak, disusul jasa dan perdagangan.', `
-    <div class="chart-narrow">${donutChart(DATA.employment, { label: 'Pekerja menurut lapangan usaha 2025', center: '153,0 jt', centerSub: 'pekerja' })}</div>
-    <ul class="legend">${DATA.employment.map((s) => `<li><span class="dot"></span>${s.name} — ${fmt(s.share)}%</li>`).join('')}</ul>`)}
-  ${section('Pengangguran menurut provinsi', 'Banten dan Jawa Barat mencatat pengangguran tertinggi; Papua dan Riau terendah di antara 12 provinsi ini.', `
-    ${tableBlock('unemp-table',
-      [
-        { key: 'name', label: 'Provinsi' },
-        { key: 'unemp', label: 'Pengangguran (%)', num: true, fmt: (v) => fmt(v, 2) },
-        { key: 'pop', label: 'Penduduk (jt)', num: true, fmt: (v) => fmt(v) },
-      ],
-      DATA.provinces, { search: 'nama provinsi…', defaultSort: 'unemp', defaultDir: -1 })}`)}
+  ${section('Tingkat pengangguran terbuka (Agustus)', 'Pengangguran melonjak ke 7,07% pada 2020, lalu turun setiap tahun hingga 4,85% pada Agustus 2025.', `
+    ${rangeButtons(DATA.unemploymentAug)}
+    <div class="chart" id="unemp-chart"></div>`, 'BPS — Sakernas (Agustus). Februari 2025: 4,76% (BRS No. 44/05/Th. XXVIII, 5 Mei 2025).')}
+  ${section('Pekerja menurut lapangan usaha, Februari 2025', 'Pertanian masih menyerap pekerja terbanyak, disusul perdagangan. "Lainnya" adalah sisa dari kedua pangsa tersebut (dihitung).', `
+    <div class="chart-narrow">${donutChart([
+      { name: 'Pertanian, kehutanan & perikanan', share: l.agriculture },
+      { name: 'Perdagangan', share: l.trade },
+      { name: 'Lapangan usaha lainnya (sisa, dihitung)', share: Math.round(other * 100) / 100 },
+    ], { label: 'Pekerja menurut lapangan usaha, Februari 2025', center: '153,05 jt', centerSub: 'angkatan kerja' })}</div>
+    <ul class="legend"><li><span class="dot"></span>Pertanian — ${fmt(l.agriculture, 2)}%</li><li><span class="dot"></span>Perdagangan — ${fmt(l.trade, 2)}%</li><li><span class="dot"></span>Lainnya (sisa) — ${fmt(other, 2)}%</li></ul>`, 'BPS — Sakernas Februari 2025 (BRS 5 Mei 2025).')}
+  ${section('Pengangguran menurut provinsi, 2024', 'Hanya tiga provinsi yang nilainya terverifikasi dari sumber yang diperiksa. Tabel lengkap 38 provinsi diterbitkan BPS ("Tingkat Pengangguran Terbuka Menurut Provinsi").', `
+    <table class="data"><thead><tr><th>Provinsi</th><th class="num">TPT 2024 (%)</th></tr></thead>
+    <tbody>${DATA.provinceTPT2024.map((p) => `<tr><td>${p.name}</td><td class="num">${fmt(p.tpt, 2)}</td></tr>`).join('')}</tbody></table>
+    <p class="hint">Nasional Agustus 2024: 4,91% — ketiga provinsi di atas berada di atas rata-rata nasional.</p>`, 'BPS (dikutip jurnal-jurnal 2024–2026).')}
   `;
   return {
     html,
     mount(root) {
-      mountRange(root, 'unemp-chart', series('unemployment').map((p) => ({ ...p, label: Y(p), tip: `${fmt(p.value, 2)}%`, short: `${fmt(p.value, 2)}%` })),
-        (pts) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: p.tip, short: p.short })), { label: 'Tingkat pengangguran terbuka', fmtY: (v) => `${v.toFixed(1)}%`, color: '#d95f4b', showValues: true }));
-      mountTable(root, 'unemp-table', [
-        { key: 'name', label: 'Provinsi' },
-        { key: 'unemp', label: 'Pengangguran (%)', num: true, fmt: (v) => fmt(v, 2) },
-        { key: 'pop', label: 'Penduduk (jt)', num: true, fmt: (v) => fmt(v) },
-      ], DATA.provinces, { defaultSort: 'unemp', defaultDir: -1 });
+      mountRange(root, 'unemp-chart', DATA.unemploymentAug,
+        (pts, w) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 2)}%`, short: `${fmt(p.value, 2)}%` })), { width: w, label: 'Tingkat pengangguran terbuka, Agustus (%)', fmtY: (v) => `${v.toFixed(1)}%`, color: '#d95f4b', showValues: true }));
     },
   };
 }
 
 // ================= PENDIDIKAN =================
 export function viewPendidikan() {
-  const k = DATA.key2025;
   const html = `
   <h1>Pendidikan</h1>
-  <p class="lede">Melek huruf penduduk usia 15+ mencapai 97,9% pada 2025 dan rata-rata lama sekolah 9,6 tahun. Tantangan terbesar ada di jenjang SMA dan perguruan tinggi.</p>
-  <section class="kpis" aria-label="Indikator pendidikan 2025">
-    ${kpi('Melek huruf 15+', `${fmt(k.literacy)}%`, 'dari 95,2% pada 2015')}
-    ${kpi('Rata-rata lama sekolah', `${fmt(k.schooling)} thn`, 'dari 8,3 thn pada 2015')}
-    ${kpi('APS SMA', `${fmt(DATA.education[2].aps)}%`, 'usia 16–18 tahun')}
-    ${kpi('Mahasiswa aktif', `${fmt(DATA.universityStudents)} jt`, 'perguruan tinggi')}
+  <p class="lede">Rata-rata lama sekolah penduduk 25+ mencapai 9,07 tahun pada 2025 dan harapan lama sekolah 13,30 tahun. IPM naik ke 75,90 pada 2025.</p>
+  <section class="kpis" aria-label="Indikator pendidikan">
+    ${kpi('Rata-rata lama sekolah 2025', last(DATA.meanSchooling).value, 2, 'penduduk 25+, dari 8,48 thn (2020)', { suffix: ' thn' })}
+    ${kpi('Harapan lama sekolah 2025', last(DATA.expectedSchooling).value, 2, 'dari 12,98 thn (2020)', { suffix: ' thn' })}
+    ${kpi('IPM 2025', last(DATA.hdi).value, 2, 'dari 72,81 pada 2020', {})}
+    ${kpi('Melek huruf 15+, 2023', DATA.literacy2023, 1, 'satu titik terverifikasi (BPS)', { suffix: '%' })}
   </section>
-  ${section('Melek huruf 2015–2025', 'Kenaikan stabil sekitar 0,2–0,4 poin per tahun, didorong program keaksaraan dan wajib belajar.', `
-    ${rangeButtons('lit-range')}
-    <div class="chart" id="lit-chart"></div>`)}
-  ${section('Rata-rata lama sekolah', 'Anak Indonesia kini rata-rata bersekolah 9,6 tahun — setara tamat SMP dan satu tahun SMA.', `
-    ${rangeButtons('sch-range')}
-    <div class="chart" id="sch-chart"></div>`)}
-  ${section('Angka partisipasi sekolah (APS) 2025', 'Hampir semua anak bersekolah di jenjang SD dan SMP; partisipasi turun di SMA dan perguruan tinggi.', `
-    <div class="chart" id="aps-chart"></div>
-    <table class="data"><thead><tr><th>Jenjang</th><th class="num">APS 2025</th></tr></thead>
-    <tbody>${DATA.education.map((e) => `<tr><td>${e.level}</td><td class="num">${fmt(e.aps)}%</td></tr>`).join('')}</tbody></table>`)}
-  ${section('Melek huruf menurut provinsi', 'DKI Jakarta tertinggi (99,6%); Papua jauh di bawah rata-rata nasional (80,5%).', `
-    ${tableBlock('lit-table',
-      [
-        { key: 'name', label: 'Provinsi' },
-        { key: 'literacy', label: 'Melek huruf (%)', num: true, fmt: (v) => fmt(v) },
-        { key: 'life', label: 'Harapan hidup (thn)', num: true, fmt: (v) => fmt(v) },
-      ],
-      DATA.provinces, { search: 'nama provinsi…', defaultSort: 'literacy', defaultDir: -1 })}`)}
+  ${section('Rata-rata lama sekolah 2020–2025', 'Penduduk usia 25 tahun ke atas rata-rata bersekolah 9,07 tahun pada 2025 — setara tamat SMP.', `
+    ${rangeButtons(DATA.meanSchooling)}
+    <div class="chart" id="rls-chart"></div>`, 'BPS — komponen IPM (BRS IPM 2024 & rilis IPM 2025).')}
+  ${section('Harapan lama sekolah 2020–2025', 'Anak usia 7 tahun pada 2025 diharapkan bersekolah 13,30 tahun.', `
+    ${rangeButtons(DATA.expectedSchooling)}
+    <div class="chart" id="hls-chart"></div>`, 'BPS — komponen IPM.')}
+  ${section('Indeks Pembangunan Manusia 2020–2025', 'IPM naik dari 72,81 (2020) menjadi 75,90 (2025).', `
+    ${rangeButtons(DATA.hdi)}
+    <div class="chart" id="hdi-chart"></div>`, 'BPS — BRS IPM 2024 No. 85/11/Th. XXVII, 15 November 2024; rilis IPM 2025.')}
   `;
   return {
     html,
     mount(root) {
-      mountRange(root, 'lit-chart', series('literacy').map((p) => ({ ...p, label: Y(p), tip: `${fmt(p.value)}%`, short: `${fmt(p.value)}%` })),
-        (pts) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: p.tip, short: p.short })), { label: 'Melek huruf 15+', fmtY: (v) => `${v.toFixed(1)}%`, showValues: true }));
-      mountRange(root, 'sch-chart', series('schooling').map((p) => ({ ...p, label: Y(p), tip: `${fmt(p.value)} tahun` })),
-        (pts) => barChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: p.tip, short: fmt(p.value) })), { label: 'Rata-rata lama sekolah', fmtY: (v) => `${v.toFixed(1)}`, showValues: true }));
-      root.querySelector('#aps-chart').innerHTML = barChart(
-        DATA.education.map((e) => ({ label: e.level.split(' ')[0], value: e.aps, tip: `${e.level}: ${fmt(e.aps)}%`, short: `${fmt(e.aps)}%` })),
-        { label: 'Angka partisipasi sekolah 2025', fmtY: (v) => `${Math.round(v)}%`, showValues: true });
-      mountTable(root, 'lit-table', [
-        { key: 'name', label: 'Provinsi' },
-        { key: 'literacy', label: 'Melek huruf (%)', num: true, fmt: (v) => fmt(v) },
-        { key: 'life', label: 'Harapan hidup (thn)', num: true, fmt: (v) => fmt(v) },
-      ], DATA.provinces, { defaultSort: 'literacy', defaultDir: -1 });
+      mountRange(root, 'rls-chart', DATA.meanSchooling,
+        (pts, w) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 2)} tahun`, short: fmt(p.value, 2) })), { width: w, label: 'Rata-rata lama sekolah (tahun)', fmtY: (v) => `${v.toFixed(1)}`, showValues: true }));
+      mountRange(root, 'hls-chart', DATA.expectedSchooling,
+        (pts, w) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 2)} tahun`, short: fmt(p.value, 2) })), { width: w, label: 'Harapan lama sekolah (tahun)', fmtY: (v) => `${v.toFixed(1)}`, showValues: true }));
+      mountRange(root, 'hdi-chart', DATA.hdi,
+        (pts, w) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 2)}`, short: fmt(p.value, 2) })), { width: w, label: 'IPM', fmtY: (v) => `${v.toFixed(0)}`, color: '#3d8b5f', showValues: true }));
     },
   };
 }
 
 // ================= KESEHATAN =================
 export function viewKesehatan() {
-  const k = DATA.key2025;
   const html = `
   <h1>Kesehatan</h1>
-  <p class="lede">Harapan hidup 73,0 tahun pada 2025. Kematian bayi dan stunting terus menurun, tetapi kesenjangan antarprovinsi masih lebar.</p>
-  <section class="kpis" aria-label="Indikator kesehatan 2025">
-    ${kpi('Harapan hidup', `${fmt(k.lifeExpectancy)} thn`, 'dari 71,1 thn pada 2015')}
-    ${kpi('Kematian bayi', `${fmt(k.infantMortality)}`, 'per 1.000 kelahiran hidup')}
-    ${kpi('Stunting', `${fmt(k.stunting)}%`, 'dari 37,2% pada 2015')}
-    ${kpi('Tempat tidur RS', `${fmt(k.bedsPer10k)}`, 'per 10.000 penduduk')}
+  <p class="lede">Harapan hidup (komponen IPM BPS) mencapai 74,47 tahun pada 2025. Stunting balita turun ke 19,8% pada 2024 — pertama kali di bawah 20%.</p>
+  <section class="kpis" aria-label="Indikator kesehatan">
+    ${kpi('Harapan hidup 2025', last(DATA.lifeExpectancy).value, 2, 'dari 73,37 thn (2020)', { suffix: ' thn' })}
+    ${kpi('Stunting balita 2024', last(DATA.stunting).value, 1, 'dari 37,2% pada 2013', { suffix: '%' })}
+    ${kpi('IPM 2025', last(DATA.hdi).value, 2, 'dimensi hidup sehat & layak', {})}
+    ${kpi('Kemiskinan Mar 2025', last(DATA.povertyMar).value, 2, '23,85 juta jiwa', { suffix: '%' })}
   </section>
-  ${section('Harapan hidup 2015–2025', 'Naik hampir dua tahun dalam satu dekade, seiring membaiknya gizi, sanitasi, dan akses layanan kesehatan.', `
-    ${rangeButtons('life-range')}
-    <div class="chart" id="life-chart"></div>`)}
-  ${section('Kematian bayi dan stunting', 'Keduanya turun konsisten. Stunting turun hampir separuh sejak 2015, dari 37,2% menjadi 19,8%.', `
-    ${rangeButtons('imr-range')}
-    <div class="chart" id="imr-chart"></div>
-    <div class="chart" id="stunt-chart"></div>`)}
-  ${section('Kesehatan menurut provinsi', 'DKI Jakarta mencatat harapan hidup tertinggi (75,2 tahun); Papua terendah (66,4 tahun) dan melek huruf terendah.', `
-    ${tableBlock('health-table',
-      [
-        { key: 'name', label: 'Provinsi' },
-        { key: 'life', label: 'Harapan hidup (thn)', num: true, fmt: (v) => fmt(v) },
-        { key: 'literacy', label: 'Melek huruf (%)', num: true, fmt: (v) => fmt(v) },
-        { key: 'gdpPc', label: 'PDB/kapita (Rp jt)', num: true, fmt: (v) => fmt(v) },
-      ],
-      DATA.provinces, { search: 'nama provinsi…', defaultSort: 'life', defaultDir: -1 })}`)}
+  ${section('Harapan hidup 2020–2025', 'Umur harapan hidup saat lahir (metode IPM BPS) naik hampir 1,1 tahun dalam lima tahun. Angka ini berbeda dari estimasi PBB (UN WPP) karena metodenya berbeda — situs ini memakai angka BPS.', `
+    ${rangeButtons(DATA.lifeExpectancy)}
+    <div class="chart" id="life-chart"></div>`, 'BPS — komponen IPM (BRS IPM 2024 & rilis IPM 2025).')}
+  ${section('Stunting balita, tahun survei', 'Prevalensi stunting turun dari 37,2% (2013) menjadi 19,8% (2024). Grafik memakai batang per tahun survei karena survei tidak dilakukan setiap tahun dan metodenya berubah (Riskesdas → SSGI → SKI → SSGI).', `
+    <div class="chart" id="stunt-chart"></div>
+    <p class="chart-note">2013 &amp; 2018: Riskesdas; 2019, 2021, 2022, 2024: SSGI; 2023: SKI. Perbandingan antar tahun survei perlu memperhatikan perbedaan metode.</p>`, 'Kementerian Kesehatan — Riskesdas 2013/2018, SSGI 2019/2021/2022/2024, SKI 2023.' )}
   `;
   return {
     html,
     mount(root) {
-      mountRange(root, 'life-chart', series('lifeExpectancy').map((p) => ({ ...p, label: Y(p), tip: `${fmt(p.value)} tahun`, short: fmt(p.value) })),
-        (pts) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: p.tip, short: p.short })), { label: 'Harapan hidup', fmtY: (v) => `${v.toFixed(1)}`, color: '#3d8b5f', showValues: true }));
-      mountRange(root, 'imr-chart', series('infantMortality').map((p) => ({ ...p, label: Y(p), tip: `${fmt(p.value)} per 1.000`, short: fmt(p.value) })),
-        (pts) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: p.tip, short: p.short })), { label: 'Kematian bayi per 1.000 kelahiran hidup', fmtY: (v) => `${Math.round(v)}`, color: '#d95f4b', showValues: true }));
-      root.querySelector('#stunt-chart').innerHTML = barChart(
-        series('stunting').map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value)}%` })),
-        { label: 'Stunting balita (%)', fmtY: (v) => `${Math.round(v)}%`, color: '#c47f0a', showValues: false });
-      mountTable(root, 'health-table', [
-        { key: 'name', label: 'Provinsi' },
-        { key: 'life', label: 'Harapan hidup (thn)', num: true, fmt: (v) => fmt(v) },
-        { key: 'literacy', label: 'Melek huruf (%)', num: true, fmt: (v) => fmt(v) },
-        { key: 'gdpPc', label: 'PDB/kapita (Rp jt)', num: true, fmt: (v) => fmt(v) },
-      ], DATA.provinces, { defaultSort: 'life', defaultDir: -1 });
+      mountRange(root, 'life-chart', DATA.lifeExpectancy,
+        (pts, w) => lineChart(pts.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 2)} tahun`, short: fmt(p.value, 2) })), { width: w, label: 'Harapan hidup (tahun)', fmtY: (v) => `${v.toFixed(1)}`, color: '#3d8b5f', showValues: true }));
+      const stuntBox = root.querySelector('#stunt-chart');
+      stuntBox.innerHTML = barChart(
+        DATA.stunting.map((p) => ({ label: Y(p), value: p.value, tip: `${fmt(p.value, 1)}%`, short: `${fmt(p.value, 1)}%` })),
+        { width: stuntBox.clientWidth || 640, label: 'Stunting balita (%)', fmtY: (v) => `${Math.round(v)}%`, color: '#c47f0a', showValues: true });
     },
   };
 }
@@ -377,19 +353,18 @@ export function viewKesehatan() {
 export function viewProvinsi() {
   const defaults = ['Jawa Barat', 'Jawa Timur', 'DKI Jakarta'];
   const indicators = [
-    { key: 'pop', label: 'Penduduk (juta jiwa)', fmt: (v) => fmt(v), fmtY: (v) => `${Math.round(v)}` },
-    { key: 'gdpPc', label: 'PDB per kapita (Rp juta)', fmt: (v) => fmt(v), fmtY: (v) => `${Math.round(v)}` },
-    { key: 'unemp', label: 'Pengangguran (%)', fmt: (v) => fmt(v, 2), fmtY: (v) => `${v.toFixed(1)}%` },
-    { key: 'literacy', label: 'Melek huruf (%)', fmt: (v) => fmt(v), fmtY: (v) => `${v.toFixed(0)}%` },
-    { key: 'life', label: 'Harapan hidup (tahun)', fmt: (v) => fmt(v), fmtY: (v) => `${v.toFixed(0)}` },
+    { key: 'pop2024', label: 'Penduduk 2024 (juta jiwa)', short: 'Penduduk 2024 (jt)', fmt: (v) => fmt(v, 2), fmtV: (v) => fmt(v, 2) },
+    { key: 'pop2023', label: 'Penduduk 2023 (juta jiwa)', short: 'Penduduk 2023 (jt)', fmt: (v) => fmt(v, 2), fmtV: (v) => fmt(v, 2) },
+    { key: 'growth', label: 'Pertumbuhan 2023–2024 (%)', short: 'Tumbuh (%)', fmt: (v) => `+${fmt(v, 2)}`, fmtV: (v) => `+${fmt(v, 2)}%` },
   ];
+  const rows = DATA.provinces.map((p) => ({ ...p, growth: provGrowth(p) }));
   const html = `
   <h1>Bandingkan provinsi</h1>
-  <p class="lede">Pilih 2 sampai 4 provinsi, lalu pilih indikatornya. Grafik dan tabel di bawah berubah mengikuti pilihan Anda.</p>
+  <p class="lede">Pilih 2 sampai 4 provinsi, lalu pilih indikatornya. Grafik dan tabel di bawah berubah mengikuti pilihan Anda. Grafik memakai batang horizontal dengan nama provinsi lengkap agar tetap terbaca di layar ponsel.</p>
   <section class="panel">
     <h2>Pilih provinsi</h2>
     <div class="checks" id="prov-checks">
-      ${DATA.provinces.map((p) => `<label class="check"><input type="checkbox" value="${p.name}" ${defaults.includes(p.name) ? 'checked' : ''}> ${p.name}</label>`).join('')}
+      ${rows.map((p) => `<label class="check"><input type="checkbox" value="${p.name}" ${defaults.includes(p.name) ? 'checked' : ''}> ${p.name}</label>`).join('')}
     </div>
     <label class="select-label">Indikator:
       <select id="prov-indicator">
@@ -399,7 +374,7 @@ export function viewProvinsi() {
     <p class="hint" id="prov-hint"></p>
     <div class="chart" id="prov-chart"></div>
     <div id="prov-table-wrap"></div>
-    ${SRC}
+    ${srcLine('BPS, jumlah penduduk menurut provinsi 2023–2024. Pertumbuhan dihitung dari kedua angka tersebut.')}
   </section>
   `;
   return {
@@ -412,7 +387,7 @@ export function viewProvinsi() {
       const boxes = [...root.querySelectorAll('#prov-checks input')];
 
       function selected() {
-        return boxes.filter((b) => b.checked).map((b) => DATA.provinces.find((p) => p.name === b.value));
+        return boxes.filter((b) => b.checked).map((b) => rows.find((p) => p.name === b.value));
       }
       function render() {
         const sel = selected();
@@ -427,14 +402,19 @@ export function viewProvinsi() {
           hint.textContent = 'Maksimal 4 provinsi. Hapus centang salah satu provinsi.';
           return;
         }
-        hint.textContent = `${sel.length} provinsi dibandingkan — ${ind.label}, 2025.`;
-        chartBox.innerHTML = groupedBars(
-          sel.map((p) => p.name.replace('Jawa ', 'J. ').replace('Sumatera ', 'Sum. ').replace('Sulawesi ', 'Sul. ').replace('Kalimantan ', 'Kal. ')),
-          [{ name: ind.label, values: sel.map((p) => p[ind.key]) }],
-          { label: `Perbandingan provinsi: ${ind.label}`, fmtY: ind.fmtY },
+        hint.textContent = `${sel.length} provinsi dibandingkan — ${ind.label}.`;
+        const cw = chartBox.clientWidth || 640;
+        chartBox.innerHTML = hBarChart(
+          sel.map((p) => p.name),
+          sel.map((p) => p[ind.key]),
+          { width: cw, labelW: cw < 480 ? 112 : 150, rowH: 38, label: `Perbandingan provinsi: ${ind.label}`, fmtV: ind.fmtV, foot: ind.label },
         );
-        tableWrap.innerHTML = `<table class="data"><thead><tr><th>Provinsi</th><th class="num">${ind.label}</th><th class="num">Penduduk (jt)</th><th class="num">Kepadatan</th></tr></thead>
-          <tbody>${sel.map((p) => `<tr><td>${p.name}</td><td class="num">${ind.fmt(p[ind.key])}</td><td class="num">${fmt(p.pop)}</td><td class="num">${density(p).toLocaleString('id-ID')}</td></tr>`).join('')}</tbody></table>`;
+        // Kolom ketiga memberi konteks tanpa menduplikasi kolom indikator.
+        const ctxKey = ind.key === 'pop2024' ? 'pop2023' : 'pop2024';
+        const ctxLabel = ind.key === 'pop2024' ? 'Penduduk 2023 (jt)' : 'Penduduk 2024 (jt)';
+        tableWrap.innerHTML = `<div class="table-wrap"><table class="data"><thead><tr><th>Provinsi</th><th class="num">${ind.short}</th><th class="num">${ctxLabel}</th></tr></thead>
+          <tbody>${sel.map((p) => `<tr><td>${p.name}</td><td class="num">${ind.fmt(p[ind.key])}</td><td class="num">${fmt(p[ctxKey], 2)}</td></tr>`).join('')}</tbody></table></div>`;
+        animateCharts(chartBox);
       }
       boxes.forEach((b) => b.addEventListener('change', render));
       select.addEventListener('change', render);
@@ -447,21 +427,29 @@ export function viewProvinsi() {
 export function viewTentang() {
   const html = `
   <h1>Tentang data</h1>
-  <p class="lede">DataNusa adalah situs peraga statistik nasional. Semua angka di situs ini adalah <strong>estimasi ilustratif</strong> — disusun agar besarannya masuk akal dan konsisten antar halaman, tetapi <strong>bukan data resmi</strong> dan tidak boleh dikutip sebagai data BPS atau pemerintah.</p>
-  ${section('Metodologi', 'Setiap indikator disusun sebagai seri tahunan 2015–2025 dan nilai provinsi 2025 dari satu sumber data yang sama (app/data.js), sehingga angka yang sama selalu tampil sama di semua halaman. Grafik digambar langsung dari data itu dengan SVG, tanpa memuat apa pun dari internet.', `
+  <p class="lede">DataNusa menampilkan <strong>angka nyata yang bisa diverifikasi</strong> dari BPS (Badan Pusat Statistik), Kementerian Kesehatan, dan Bank Dunia. Tidak ada angka karangan di situs ini. Semua angka diperiksa pada <strong>27 November 2026</strong>.</p>
+  ${section('Metodologi', 'Setiap indikator disusun dari satu sumber data yang sama (app/data.js), sehingga angka yang sama selalu tampil sama di semua halaman. Grafik digambar langsung dari data itu dengan SVG, tanpa memuat apa pun dari internet.', `
     <ul class="bullets">
-      <li><strong>Satuan:</strong> penduduk dalam juta jiwa, PDB dalam Rp triliun nominal, PDB per kapita dalam Rp juta, inflasi/pengangguran/kemiskinan/melek huruf dalam persen.</li>
-      <li><strong>Kepadatan</strong> dihitung dari populasi dibagi luas wilayah provinsi.</li>
-      <li><strong>Surplus perdagangan</strong> 2025 = ekspor US$ 264 miliar dikurangi impor US$ 235 miliar.</li>
-      <li><strong>Pekerja informal</strong> = 100% dikurangi pangsa pekerja formal 40,2%.</li>
+      <li><strong>Satuan:</strong> penduduk dalam juta jiwa, PDB dalam Rp triliun nominal (harga berlaku), PDB per kapita dalam Rp juta, inflasi/pengangguran/kemiskinan dalam persen.</li>
+      <li><strong>Inflasi</strong> adalah inflasi Desember year-on-year (BPS), bukan rata-rata tahunan.</li>
+      <li><strong>Pengangguran</strong> adalah Tingkat Pengangguran Terbuka (TPT) Agustus dari Sakernas, kecuali bila disebut Februari 2025.</li>
+      <li><strong>Kemiskinan</strong> adalah persentase penduduk miskin Maret (garis kemiskinan nasional BPS).</li>
+      <li><strong>Harapan hidup, lama sekolah, dan IPM</strong> memakai metode IPM BPS — berbeda dari estimasi PBB (UN WPP), jadi jangan dibandingkan langsung dengan angka PBB.</li>
+      <li><strong>Stunting</strong> memakai tahun survei saja (2013, 2018, 2019, 2021–2024); metode survei berubah antar tahun (Riskesdas, SSGI, SKI).</li>
+      <li><strong>Nilai turunan yang dihitung:</strong> pertumbuhan penduduk provinsi, surplus perdagangan (ekspor − impor), dan pangsa "lapangan usaha lainnya" (100% − pertanian − perdagangan). Ketiganya diberi label "dihitung".</li>
+      <li><strong>Yang sengaja tidak ditampilkan:</strong> angka yang tidak terverifikasi dari sumber kredibel — antara lain penduduk 2021, piramida umur, angka kematian bayi, tempat tidur RS, angka partisipasi sekolah, dan 9 provinsi yang nilai 2024-nya belum terverifikasi. Situs ini lebih kecil, tetapi semua angkanya nyata.</li>
     </ul>`)}
+  ${section('Sumber tiap angka', 'Daftar lengkap sumber yang dipakai situs ini.', `
+    <div class="table-wrap"><table class="data"><thead><tr><th>Indikator</th><th>Detail</th><th>Penerbit / publikasi</th></tr></thead>
+    <tbody>${DATA.sources.map((s) => `<tr><td>${s.topic}</td><td>${s.detail}</td><td>${s.publisher}</td></tr>`).join('')}</tbody></table></div>
+    <p class="hint">Diperiksa 27 November 2026. Tautan: BPS — <a href="https://www.bps.go.id/id/statistics-table/2/NTQzIzI%3D/tingkat-pengangguran-terbukamenurut-provinsi.html">TPT menurut provinsi</a>; Kemenkes — <a href="https://www.badankebijakan.kemkes.go.id/en/angka-stunting-2024-turun/">SSGI 2024: stunting turun ke 19,8%</a>.</p>`)}
   ${section('Unduh data (CSV)', 'Unduh angka-angka yang dipakai situs ini. Berkas dibuat langsung di peramban Anda dari data situs — tidak ada unduhan dari server.', `
-    <p><button type="button" class="btn" id="dl-yearly">Unduh seri tahunan 2015–2025 (CSV)</button>
-    <button type="button" class="btn" id="dl-prov">Unduh data provinsi 2025 (CSV)</button></p>
+    <p><button type="button" class="btn" id="dl-yearly">Unduh seri tahunan (CSV)</button>
+    <button type="button" class="btn" id="dl-prov">Unduh data provinsi 2023–2024 (CSV)</button></p>
     <p class="hint" id="dl-status" role="status"></p>`)}
   ${section('Cara mengutip', 'Untuk keperluan belajar atau prototipe, kutip situs ini sebagai berikut.', `
-    <blockquote>DataNusa — Portal Statistik Indonesia. Angka ilustratif (estimasi), 2015–2025. Diakses 2026. Bukan data resmi BPS.</blockquote>`)}
-  ${section('Tentang DataNusa', 'DataNusa dibuat sebagai entri lomba situs statistik nasional: situs statis yang bekerja sepenuhnya dari berkasnya sendiri, tanpa pelacak dan tanpa koneksi internet.', `
+    <blockquote>DataNusa — Portal Statistik Indonesia. Angka dari BPS, Kementerian Kesehatan, dan Bank Dunia; diperiksa 27 November 2026. Lihat halaman ini untuk sumber tiap angka.</blockquote>`)}
+  ${section('Tentang DataNusa', 'DataNusa dibuat sebagai entri lomba situs statistik nasional: situs statis yang bekerja sepenuhnya dari berkasnya sendiri, tanpa pelacak dan tanpa koneksi internet. Animasi memakai anime.js v4.5.0 (MIT) yang di-vendor di app/vendor/ — tidak ada CDN.', `
     <p>Semua halaman, grafik, dan tabel di situs ini berjalan tanpa server dan tanpa pustaka eksternal.</p>`)}
   `;
   return {
@@ -480,18 +468,22 @@ export function viewTentang() {
         status.textContent = `Berkas ${name} dibuat — periksa folder unduhan Anda.`;
       }
       root.querySelector('#dl-yearly').addEventListener('click', () => {
-        const keys = ['population', 'gdp', 'inflation', 'unemployment', 'poverty', 'literacy', 'lifeExpectancy', 'schooling', 'labourForce', 'infantMortality', 'stunting', 'bedsPer10k'];
-        const head = ['tahun', ...keys].join(',');
-        const lines = DATA.meta.years.map((y, i) => [y, ...keys.map((k) => DATA.yearly[k][i])].join(','));
-        download('datanusa-seri-tahunan-2015-2025.csv', `${head}\n${lines.join('\n')}\n`);
+        const get = (arr, y) => {
+          const p = arr.find((q) => q.year === y);
+          return p ? String(p.value) : '';
+        };
+        const head = 'tahun,penduduk_juta,pdb_nominal_rp_triliun,pertumbuhan_ekonomi_persen,inflasi_desember_yoy_persen,pengangguran_agustus_persen,kemiskinan_maret_persen,ipm,harapan_hidup_tahun,rata_rata_lama_sekolah_tahun,harapan_lama_sekolah_tahun,stunting_persen';
+        const lines = [];
+        for (let y = 2019; y <= 2025; y++) {
+          lines.push([y, get(DATA.population, y), get(DATA.gdpNominal, y), get(DATA.gdpGrowth, y), get(DATA.inflationDec, y), get(DATA.unemploymentAug, y), get(DATA.povertyMar, y), get(DATA.hdi, y), get(DATA.lifeExpectancy, y), get(DATA.meanSchooling, y), get(DATA.expectedSchooling, y), get(DATA.stunting, y)].join(','));
+        }
+        download('datanusa-seri-tahunan.csv', `${head}\n${lines.join('\n')}\n`);
       });
       root.querySelector('#dl-prov').addEventListener('click', () => {
-        const head = 'provinsi,penduduk_juta,luas_km2,kepadatan_jiwa_per_km2,pdb_per_kapita_rp_juta,pengangguran_persen,melek_huruf_persen,harapan_hidup_tahun';
-        const lines = DATA.provinces.map((p) => [p.name, p.pop, p.area, density(p), p.gdpPc, p.unemp, p.literacy, p.life].join(','));
-        download('datanusa-provinsi-2025.csv', `${head}\n${lines.join('\n')}\n`);
+        const head = 'provinsi,penduduk_2023_juta,penduduk_2024_juta,pertumbuhan_persen_dihitung';
+        const lines = DATA.provinces.map((p) => [p.name, p.pop2023, p.pop2024, provGrowth(p).toFixed(2)].join(','));
+        download('datanusa-provinsi-2023-2024.csv', `${head}\n${lines.join('\n')}\n`);
       });
     },
   };
 }
-
-export { TIP };

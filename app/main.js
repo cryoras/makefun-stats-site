@@ -1,6 +1,8 @@
 // DataNusa — router hash dan pemasangan tampilan.
 // Rute: #/ (beranda), #/populasi, #/ekonomi, #/tenaga-kerja, #/pendidikan,
-// #/kesehatan, #/provinsi, #/tentang. Tanpa pustaka, tanpa jaringan.
+// #/kesehatan, #/provinsi, #/tentang. Tanpa jaringan; animasi memakai
+// anime.js yang di-vendor di app/vendor/ (lihat anim.js).
+import { animateView } from './anim.js';
 import {
   viewHome,
   viewPopulasi,
@@ -47,6 +49,7 @@ function route() {
   const { html, mount } = view();
   app.innerHTML = html;
   if (mount) mount(app);
+  animateView(app);
   nav.querySelectorAll('a').forEach((a) => {
     a.classList.toggle('active', a.dataset.route === `#${path}`);
     if (path === '/' && a.dataset.route === '#/') a.classList.add('active');

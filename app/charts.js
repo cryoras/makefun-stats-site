@@ -74,7 +74,7 @@ export function lineChart(points, opts = {}) {
   const hi = Math.max(...vals);
   const span = hi - lo || 1;
   const max = hi + span * 0.15;
-  const min = Math.max(0, lo - span * 0.25);
+  const min = lo < 0 ? lo - span * 0.25 : Math.max(0, lo - span * 0.25);
   const fmtY = opts.fmtY || ((v) => String(Math.round(v * 10) / 10));
   const color = opts.color || C.amberDark;
   const x = (i) => pad.l + (i * (w - pad.l - pad.r)) / (points.length - 1);
@@ -128,27 +128,33 @@ export function donutChart(parts, opts = {}) {
   return s + '</svg>';
 }
 
-// Piramida penduduk: groups [{group, male, female}] dalam % penduduk.
-export function pyramid(groups) {
-  const w = 640;
-  const rowH = 34;
-  const h = groups.length * rowH + 46;
-  const mid = w / 2;
-  const maxV = Math.max(...groups.flatMap((g) => [g.male, g.female]));
-  const scale = (mid - 70) / (maxV * 1.1);
-  let s = svgOpen(w, h, 'Piramida penduduk 2025');
-  s += `<text x="${mid - 60}" y="20" text-anchor="middle" font-size="12" font-weight="700" fill="${C.teal}">Laki-laki</text>`;
-  s += `<text x="${mid + 60}" y="20" text-anchor="middle" font-size="12" font-weight="700" fill="${C.amberDark}">Perempuan</text>`;
-  groups.forEach((g, i) => {
-    const y = 30 + i * rowH;
-    const mw = g.male * scale;
-    const fw = g.female * scale;
-    s += `<rect x="${(mid - 8 - mw).toFixed(1)}" y="${y}" width="${mw.toFixed(1)}" height="24" rx="3" fill="${C.teal}"><title>${esc(g.group)} laki-laki: ${g.male}%</title></rect>`;
-    s += `<rect x="${(mid + 8).toFixed(1)}" y="${y}" width="${fw.toFixed(1)}" height="24" rx="3" fill="${C.amber}"><title>${esc(g.group)} perempuan: ${g.female}%</title></rect>`;
-    s += `<text x="${mid}" y="${y + 17}" text-anchor="middle" font-size="11" font-weight="600" fill="${C.text}">${esc(g.group)}</text>`;
-    s += `<text x="${(mid - 14 - mw).toFixed(1)}" y="${y + 17}" text-anchor="end" font-size="11" fill="${C.muted}">${g.male}%</text>`;
-    s += `<text x="${(mid + 14 + fw).toFixed(1)}" y="${y + 17}" font-size="11" fill="${C.muted}">${g.female}%</text>`;
+// (Piramida penduduk v1 dihapus di v2: struktur umur tidak terverifikasi
+// dari sumber yang diperiksa, jadi tidak ditampilkan.)
+
+// Batang horizontal: label provinsi lengkap di kiri, batang ke kanan.
+// Dipakai halaman bandingkan-provinsi agar tidak terpotong di layar ponsel
+// (masalah v1: label provinsi pada groupedBars vertikal terpotong/sempit).
+// labels: nama lengkap; values: angka; setiap baris setinggi rowH.
+export function hBarChart(labels, values, opts = {}) {
+  const rowH = opts.rowH || 34;
+  const labelW = opts.labelW || 132;
+  const w = opts.width || 640;
+  const fs = opts.fontSize || 12;
+  const h = labels.length * rowH + 34;
+  const pad = { t: 8, r: 44, b: 26, l: labelW };
+  const max = niceMax(Math.max(...values) * 1.08);
+  const color = opts.color || C.teal;
+  const fmtV = opts.fmtV || ((v) => String(Math.round(v)));
+  let s = svgOpen(w, h, opts.label || 'Grafik batang horizontal');
+  labels.forEach((lab, i) => {
+    const y = pad.t + i * rowH;
+    const bw = ((w - pad.l - pad.r) * values[i]) / max;
+    const cy = y + rowH / 2;
+    s += `<text x="${pad.l - 8}" y="${cy + 4}" text-anchor="end" font-size="${fs}" fill="${C.text}">${esc(lab)}</text>`;
+    s += `<rect class="hbar" x="${pad.l}" y="${y + 5}" width="${Math.max(1, bw).toFixed(1)}" height="${rowH - 12}" rx="3" fill="${color}"><title>${esc(lab)}: ${esc(fmtV(values[i]))}</title></rect>`;
+    s += `<text x="${(pad.l + Math.max(1, bw) + 6).toFixed(1)}" y="${cy + 4}" font-size="${fs}" font-weight="700" fill="${C.teal}">${esc(fmtV(values[i]))}</text>`;
   });
+  s += `<text x="${pad.l}" y="${h - 8}" font-size="11" fill="${C.muted}">${esc(opts.foot || '')}</text>`;
   return s + '</svg>';
 }
 

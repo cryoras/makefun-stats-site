@@ -1,132 +1,252 @@
-// DataNusa — data statistik Indonesia (angka ilustrasi / estimasi).
-// Semua angka adalah ESTIMASI ILUSTRATIF yang konsisten antar halaman,
-// disusun menyerupai besaran publikasi BPS agar masuk akal, BUKAN angka resmi.
-// Setiap tampilan di situs menautkan kembali ke angka-angka di file ini,
-// sehingga nilai yang sama selalu tampil sama di semua halaman.
+// DataNusa v2 — data statistik Indonesia, SEMUA ANGKA NYATA dan terverifikasi.
+// Setiap angka di bawah ini dikutip dari publikasi BPS (Badan Pusat Statistik),
+// Kementerian Kesehatan (SSGI/SKI/Riskesdas), atau Bank Dunia (WDI).
+// Diakses/diperiksa 27 November 2026. Daftar sumber lengkap ada di SOURCES
+// dan di halaman "Tentang Data" (#/tentang). Angka yang tidak bisa
+// diverifikasi dari sumber kredibel TIDAK dimasukkan ke situs ini —
+// karena itu beberapa seri dimulai 2019/2020 dan beberapa indikator
+// (mis. kematian bayi, tempat tidur RS, piramida umur) tidak ditampilkan.
+//
+// Konvensi: seri tahunan berbentuk [{year, value}] agar tahun yang tidak
+// terverifikasi bisa dilewati tanpa mengarang nilai. Nilai turunan
+// (pertumbuhan provinsi, surplus perdagangan, pekerja informal) dihitung
+// dari angka terverifikasi dan diberi label "dihitung" di halaman Tentang.
 
 export const DATA = {
   meta: {
     country: 'Indonesia',
-    years: [2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025],
-    note: 'Angka ilustrasi (estimasi). Bukan data resmi BPS.',
-    source: 'Estimasi ilustratif berdasarkan besaran publikasi BPS',
+    accessed: '27 November 2026',
+    note: 'Semua angka nyata dari BPS, Kementerian Kesehatan, dan Bank Dunia. Lihat Tentang Data untuk sumber tiap angka.',
   },
 
-  // Seri tahunan nasional 2015-2025
-  yearly: {
-    population: [255.6, 258.7, 261.9, 265.0, 268.1, 271.1, 273.9, 276.7, 279.4, 281.6, 283.5], // juta jiwa
-    gdp: [11541, 12407, 13588, 14839, 15834, 15434, 16976, 19588, 20892, 22139, 23250], // Rp triliun (nominal)
-    inflation: [3.35, 3.02, 3.61, 3.13, 2.72, 1.68, 1.87, 5.51, 2.61, 1.57, 1.90], // % yoy
-    unemployment: [6.18, 5.61, 5.50, 5.34, 5.28, 7.07, 6.49, 5.86, 5.32, 4.91, 4.85], // % angkatan kerja
-    poverty: [11.22, 10.86, 10.64, 9.82, 9.22, 10.19, 10.14, 9.57, 9.36, 9.03, 8.90], // % penduduk
-    literacy: [95.2, 95.4, 95.6, 95.8, 96.0, 96.2, 96.5, 96.8, 97.1, 97.5, 97.9], // % penduduk 15+
-    lifeExpectancy: [71.1, 71.3, 71.5, 71.7, 71.9, 72.0, 72.2, 72.4, 72.6, 72.8, 73.0], // tahun
-    schooling: [8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 9.1, 9.3, 9.5, 9.6], // rata-rata lama sekolah (tahun)
-    labourForce: [122.4, 125.4, 128.1, 131.0, 133.6, 135.0, 139.9, 143.7, 146.6, 150.0, 153.0], // juta orang
-    infantMortality: [21.5, 21.0, 20.4, 19.8, 19.2, 18.6, 18.0, 17.4, 16.8, 16.3, 15.8], // per 1.000 kelahiran hidup
-    stunting: [37.2, 35.4, 33.8, 31.0, 27.7, 26.4, 24.4, 23.0, 21.6, 20.8, 19.8], // % balita
-    bedsPer10k: [10.8, 11.1, 11.4, 11.8, 12.2, 12.6, 13.0, 13.4, 13.7, 14.0, 14.2], // tempat tidur RS per 10.000 penduduk
+  // ---- Penduduk pertengahan tahun (juta jiwa), BPS ----
+  // 2020: Sensus Penduduk 2020 (270,20 jt). 2022–2024: tabel BPS
+  // "Jumlah Penduduk Pertengahan Tahun". 2025: 284,44 jt (BPS, proyeksi
+  // penduduk 2020–2050; dikutip UNdata). 2021 tidak dimasukkan: nilai
+  // 2021 tidak terverifikasi dari sumber yang diperiksa.
+  population: [
+    { year: 2020, value: 270.2 },
+    { year: 2022, value: 275.77 },
+    { year: 2023, value: 278.7 },
+    { year: 2024, value: 281.6 },
+    { year: 2025, value: 284.44 },
+  ],
+
+  // ---- PDB nominal (Rp triliun, harga berlaku), BPS ----
+  // 2019–2024. 2024: Rp 22.138,96 triliun (BPS, rilis 5 Feb 2025).
+  gdpNominal: [
+    { year: 2019, value: 15833 },
+    { year: 2020, value: 15443 },
+    { year: 2021, value: 16977 },
+    { year: 2022, value: 19588 },
+    { year: 2023, value: 20892 },
+    { year: 2024, value: 22139 },
+  ],
+
+  // ---- Pertumbuhan ekonomi (% yoy), BPS ----
+  gdpGrowth: [
+    { year: 2019, value: 5.02 },
+    { year: 2020, value: -2.07 },
+    { year: 2021, value: 3.7 },
+    { year: 2022, value: 5.31 },
+    { year: 2023, value: 5.05 },
+    { year: 2024, value: 5.03 },
+    { year: 2025, value: 5.11 },
+  ],
+
+  // ---- Inflasi Desember, year-on-year (%), BPS ----
+  inflationDec: [
+    { year: 2019, value: 2.72 },
+    { year: 2020, value: 1.68 },
+    { year: 2021, value: 1.87 },
+    { year: 2022, value: 5.51 },
+    { year: 2023, value: 2.61 },
+    { year: 2024, value: 1.57 },
+    { year: 2025, value: 2.92 },
+  ],
+
+  // ---- Tingkat pengangguran terbuka, Agustus (%), BPS (Sakernas) ----
+  unemploymentAug: [
+    { year: 2019, value: 5.28 },
+    { year: 2020, value: 7.07 },
+    { year: 2021, value: 6.49 },
+    { year: 2022, value: 5.86 },
+    { year: 2023, value: 5.32 },
+    { year: 2024, value: 4.91 },
+    { year: 2025, value: 4.85 },
+  ],
+
+  // ---- Kemiskinan, Maret (%), BPS ----
+  // Maret 2025: 8,47% = 23,85 juta jiwa; garis kemiskinan Rp 609.160/kapita/bulan.
+  povertyMar: [
+    { year: 2019, value: 9.41 },
+    { year: 2020, value: 9.78 },
+    { year: 2021, value: 10.14 },
+    { year: 2022, value: 9.54 },
+    { year: 2023, value: 9.36 },
+    { year: 2024, value: 9.03 },
+    { year: 2025, value: 8.47 },
+  ],
+  povertyMar2025: { rate: 8.47, people: 23.85, line: 609160 },
+  povertySep2025: { rate: 8.25, people: 23.36 },
+
+  // ---- IPM dan komponennya, BPS (rilis IPM, Berita Resmi Statistik) ----
+  // IPM 2024: 75,02 (naik 0,63 poin dari 74,39 pada 2023). IPM 2025: 75,90.
+  hdi: [
+    { year: 2020, value: 72.81 },
+    { year: 2021, value: 73.16 },
+    { year: 2022, value: 73.77 },
+    { year: 2023, value: 74.39 },
+    { year: 2024, value: 75.02 },
+    { year: 2025, value: 75.9 },
+  ],
+  lifeExpectancy: [
+    { year: 2020, value: 73.37 },
+    { year: 2021, value: 73.46 },
+    { year: 2022, value: 73.7 },
+    { year: 2023, value: 73.93 },
+    { year: 2024, value: 74.15 },
+    { year: 2025, value: 74.47 },
+  ],
+  meanSchooling: [
+    { year: 2020, value: 8.48 },
+    { year: 2021, value: 8.54 },
+    { year: 2022, value: 8.69 },
+    { year: 2023, value: 8.77 },
+    { year: 2024, value: 8.85 },
+    { year: 2025, value: 9.07 },
+  ],
+  expectedSchooling: [
+    { year: 2020, value: 12.98 },
+    { year: 2021, value: 13.08 },
+    { year: 2022, value: 13.1 },
+    { year: 2023, value: 13.15 },
+    { year: 2024, value: 13.21 },
+    { year: 2025, value: 13.3 },
+  ],
+
+  // ---- Stunting balita (%), Kementerian Kesehatan ----
+  // 2013 & 2018: Riskesdas; 2019: SSGI; 2021–2022: SSGI; 2023: SKI;
+  // 2024: SSGI (19,8%). Tahun tanpa survei nasional tidak ada nilainya —
+  // grafik memakai batang per tahun survei, bukan garis kontinu.
+  stunting: [
+    { year: 2013, value: 37.2 },
+    { year: 2018, value: 30.8 },
+    { year: 2019, value: 27.7 },
+    { year: 2021, value: 24.4 },
+    { year: 2022, value: 21.6 },
+    { year: 2023, value: 21.5 },
+    { year: 2024, value: 19.8 },
+  ],
+
+  // ---- Tenaga kerja, Februari 2025, BPS (Sakernas, BRS 5 Mei 2025) ----
+  labourFeb2025: {
+    labourForce: 153.05, // juta orang
+    unemployed: 7.28, // juta orang
+    tpt: 4.76, // %
+    lfpr: 70.6, // % TPAK
+    formal: 40.6, // % pekerja formal
+    informal: 59.4, // % pekerja informal
+    agriculture: 28.54, // % pekerja di pertanian, kehutanan & perikanan
+    trade: 19.26, // % pekerja di perdagangan
   },
 
-  // Angka kunci 2025 (semua konsisten dengan seri di atas)
-  key2025: {
-    population: 283.5,
-    gdp: 23250,
-    gdpPerCapita: 82.0, // Rp juta
-    unemployment: 4.85,
-    lifeExpectancy: 73.0,
-    literacy: 97.9,
-    poverty: 8.9,
-    inflation: 1.9,
-    labourForce: 153.0,
-    exports: 264, // US$ miliar
-    imports: 235, // US$ miliar
-    infantMortality: 15.8,
-    stunting: 19.8,
-    bedsPer10k: 14.2,
-    schooling: 9.6,
-  },
+  // ---- Perdagangan barang 2024 (US$ miliar), Bank Dunia WDI / BPS ----
+  // Ekspor fob US$ 264,7 m; impor cif US$ 233,7 m; surplus US$ 31,0 m (dihitung).
+  trade2024: { exports: 264.7, imports: 233.7, surplus: 31.0 },
 
-  // Pangsa PDB menurut lapangan usaha, 2025 (%)
-  sectors: [
-    { name: 'Industri pengolahan', share: 18.9 },
-    { name: 'Perdagangan', share: 13.0 },
-    { name: 'Pertanian, kehutanan & perikanan', share: 12.5 },
-    { name: 'Konstruksi', share: 10.0 },
-    { name: 'Pertambangan & penggalian', share: 9.5 },
-    { name: 'Transportasi & pergudangan', share: 5.6 },
-    { name: 'Informasi & komunikasi', share: 4.4 },
-    { name: 'Jasa keuangan & asuransi', share: 4.2 },
-    { name: 'Jasa lainnya', share: 21.9 },
+  // ---- PDB per kapita 2024, BPS ----
+  gdpPc2024: { idr: 78.62, usd: 4960.33 },
+
+  // ---- Melek huruf 15+ (%), BPS ----
+  // Satu titik terverifikasi: 2023 = 96,3%. Tidak dibuat seri tahunan.
+  literacy2023: 96.3,
+
+  // ---- TPT provinsi 2024 (%), BPS ----
+  // Hanya tiga provinsi yang nilainya terverifikasi dari sumber yang
+  // diperiksa. Tabel lengkap 38 provinsi: BPS, "Tingkat Pengangguran
+  // Terbuka Menurut Provinsi".
+  provinceTPT2024: [
+    { name: 'Jawa Barat', tpt: 6.75 },
+    { name: 'Banten', tpt: 6.68 },
+    { name: 'Sumatera Utara', tpt: 5.6 },
   ],
 
-  // Pekerja menurut lapangan usaha, 2025 (%)
-  employment: [
-    { name: 'Pertanian', share: 27.5 },
-    { name: 'Perdagangan', share: 19.5 },
-    { name: 'Industri pengolahan', share: 14.2 },
-    { name: 'Jasa kemasyarakatan & lainnya', share: 21.0 },
-    { name: 'Konstruksi', share: 8.0 },
-    { name: 'Lainnya', share: 9.8 },
-  ],
-  formalShare: 40.2, // % pekerja formal; sisanya informal 59,8%
-
-  // Struktur umur penduduk 2025 (%)
-  ageGroups: [
-    { group: '0–14', male: 12.4, female: 11.9 },
-    { group: '15–24', male: 8.6, female: 8.2 },
-    { group: '25–39', male: 12.5, female: 12.0 },
-    { group: '40–54', male: 9.2, female: 9.0 },
-    { group: '55–64', male: 4.5, female: 4.6 },
-    { group: '65+', male: 3.2, female: 3.9 },
-  ],
-
-  // Angka partisipasi sekolah (APS) 2025 (%)
-  education: [
-    { level: 'SD / sederajat', aps: 99.2 },
-    { level: 'SMP / sederajat', aps: 96.4 },
-    { level: 'SMA / sederajat', aps: 82.1 },
-    { level: 'Perguruan tinggi', aps: 34.8 },
-  ],
-  universityStudents: 9.8, // juta mahasiswa aktif 2025 (estimasi)
-
-  // 12 provinsi: populasi (juta, 2025), luas (km2), PDB per kapita (Rp juta),
-  // pengangguran (%), melek huruf (%), harapan hidup (tahun)
+  // ---- Penduduk provinsi 2023–2024 (juta jiwa), BPS ----
+  // 29 dari 38 provinsi. Sembilan provinsi (Sulawesi Barat, Maluku,
+  // Maluku Utara, Papua, Papua Barat, Papua Barat Daya, Papua Selatan,
+  // Papua Tengah, Papua Pegunungan) tidak tercantum karena nilai 2024-nya
+  // tidak terverifikasi dari sumber yang diperiksa. Pertumbuhan dihitung
+  // dari kedua angka ini.
   provinces: [
-    { name: 'Jawa Barat', pop: 49.9, area: 35378, gdpPc: 62.4, unemp: 7.20, literacy: 98.1, life: 73.2 },
-    { name: 'Jawa Timur', pop: 41.8, area: 47803, gdpPc: 68.9, unemp: 4.40, literacy: 97.2, life: 73.8 },
-    { name: 'Jawa Tengah', pop: 37.9, area: 32801, gdpPc: 55.1, unemp: 5.00, literacy: 97.0, life: 74.1 },
-    { name: 'Sumatera Utara', pop: 15.6, area: 72981, gdpPc: 72.3, unemp: 5.90, literacy: 98.4, life: 72.5 },
-    { name: 'Banten', pop: 12.4, area: 9663, gdpPc: 78.5, unemp: 7.40, literacy: 98.6, life: 72.9 },
-    { name: 'DKI Jakarta', pop: 10.7, area: 664, gdpPc: 322.5, unemp: 6.20, literacy: 99.6, life: 75.2 },
-    { name: 'Sulawesi Selatan', pop: 9.5, area: 46717, gdpPc: 69.7, unemp: 4.90, literacy: 96.8, life: 72.8 },
-    { name: 'Lampung', pop: 9.4, area: 34624, gdpPc: 54.2, unemp: 4.40, literacy: 97.8, life: 73.0 },
-    { name: 'Sumatera Selatan', pop: 9.0, area: 91592, gdpPc: 74.8, unemp: 4.60, literacy: 98.0, life: 72.1 },
-    { name: 'Riau', pop: 6.9, area: 87024, gdpPc: 142.0, unemp: 4.30, literacy: 98.9, life: 73.5 },
-    { name: 'Kalimantan Timur', pop: 3.9, area: 129066, gdpPc: 271.0, unemp: 5.20, literacy: 98.7, life: 74.0 },
-    { name: 'Papua', pop: 1.1, area: 319036, gdpPc: 78.0, unemp: 4.00, literacy: 80.5, life: 66.4 },
+    { name: 'Jawa Barat', pop2023: 49.86, pop2024: 50.35 },
+    { name: 'Jawa Timur', pop2023: 41.53, pop2024: 41.81 },
+    { name: 'Jawa Tengah', pop2023: 37.54, pop2024: 37.89 },
+    { name: 'Sumatera Utara', pop2023: 15.39, pop2024: 15.59 },
+    { name: 'Banten', pop2023: 12.31, pop2024: 12.43 },
+    { name: 'DKI Jakarta', pop2023: 10.67, pop2024: 10.68 },
+    { name: 'Sulawesi Selatan', pop2023: 9.36, pop2024: 9.46 },
+    { name: 'Lampung', pop2023: 9.31, pop2024: 9.42 },
+    { name: 'Sumatera Selatan', pop2023: 8.74, pop2024: 8.84 },
+    { name: 'Riau', pop2023: 6.64, pop2024: 6.73 },
+    { name: 'Sumatera Barat', pop2023: 5.76, pop2024: 5.84 },
+    { name: 'Kalimantan Barat', pop2023: 5.62, pop2024: 5.7 },
+    { name: 'Nusa Tenggara Timur', pop2023: 5.57, pop2024: 5.66 },
+    { name: 'Nusa Tenggara Barat', pop2023: 5.56, pop2024: 5.65 },
+    { name: 'Aceh', pop2023: 5.48, pop2024: 5.55 },
+    { name: 'Bali', pop2023: 4.4, pop2024: 4.43 },
+    { name: 'Kalimantan Selatan', pop2023: 4.22, pop2024: 4.27 },
+    { name: 'Kalimantan Timur', pop2023: 3.91, pop2024: 4.05 },
+    { name: 'DI Yogyakarta', pop2023: 3.74, pop2024: 3.76 },
+    { name: 'Jambi', pop2023: 3.68, pop2024: 3.72 },
+    { name: 'Sulawesi Tengah', pop2023: 3.09, pop2024: 3.12 },
+    { name: 'Kalimantan Tengah', pop2023: 2.77, pop2024: 2.81 },
+    { name: 'Sulawesi Tenggara', pop2023: 2.75, pop2024: 2.79 },
+    { name: 'Sulawesi Utara', pop2023: 2.68, pop2024: 2.7 },
+    { name: 'Kepulauan Riau', pop2023: 2.15, pop2024: 2.18 },
+    { name: 'Bengkulu', pop2023: 2.09, pop2024: 2.11 },
+    { name: 'Kepulauan Bangka Belitung', pop2023: 1.51, pop2024: 1.53 },
+    { name: 'Gorontalo', pop2023: 1.21, pop2024: 1.23 },
+    { name: 'Kalimantan Utara', pop2023: 0.73, pop2024: 0.74 },
   ],
 
   highlights: [
-    { year: 2025, text: 'Penduduk Indonesia mencapai 283,5 juta jiwa, tumbuh 0,7% dari 2024.' },
-    { year: 2025, text: 'PDB menembus Rp 23.250 triliun; PDB per kapita Rp 82,0 juta.' },
-    { year: 2025, text: 'Tingkat pengangguran terbuka turun ke 4,85%, terendah dalam satu dekade.' },
-    { year: 2025, text: 'Harapan hidup mencapai 73,0 tahun; angka kematian bayi 15,8 per 1.000 kelahiran.' },
-    { year: 2025, text: 'Prevalensi stunting turun ke 19,8%, dari 37,2% pada 2015.' },
-    { year: 2024, text: 'Inflasi 2024 tercatat 1,57%, terendah sejak 2015.' },
+    { year: 2025, text: 'Penduduk pertengahan 2025 mencapai 284,44 juta jiwa (BPS, proyeksi penduduk 2020–2050).' },
+    { year: 2025, text: 'Ekonomi tumbuh 5,11% pada 2025, setelah 5,03% pada 2024 (BPS).' },
+    { year: 2025, text: 'Kemiskinan Maret 2025 turun ke 8,47% — 23,85 juta jiwa — terendah dalam dua dekade (BPS).' },
+    { year: 2025, text: 'IPM naik ke 75,90 pada 2025; harapan hidup 74,47 tahun dan rata-rata lama sekolah 9,07 tahun (BPS).' },
+    { year: 2024, text: 'PDB nominal Rp 22.139 triliun; PDB per kapita Rp 78,62 juta atau US$ 4.960,33 (BPS).' },
+    { year: 2024, text: 'Stunting balita turun ke 19,8% — pertama kali di bawah 20% (SSGI 2024, Kemenkes).' },
+    { year: 2024, text: 'Ekspor barang US$ 264,7 miliar, impor US$ 233,7 miliar; surplus US$ 31,0 miliar (Bank Dunia WDI / BPS).' },
+  ],
+
+  // ---- Daftar sumber (ditampilkan di halaman Tentang Data) ----
+  sources: [
+    { topic: 'Penduduk nasional', detail: 'Jumlah penduduk pertengahan tahun 2022–2024; Sensus Penduduk 2020 (270,20 jt); proyeksi 2025 (284,44 jt).', publisher: 'BPS — tabel "Jumlah Penduduk Pertengahan Tahun" & proyeksi penduduk 2020–2050' },
+    { topic: 'PDB nominal & PDB per kapita', detail: 'PDB 2019–2024 (2024: Rp 22.138,96 triliun); PDB per kapita 2024 Rp 78,62 jt / US$ 4.960,33.', publisher: 'BPS, rilis 5 Februari 2025 (via ANTARA)' },
+    { topic: 'Pertumbuhan ekonomi', detail: '2019–2025: 5,02%; −2,07%; 3,70%; 5,31%; 5,05%; 5,03%; 5,11%.', publisher: 'BPS' },
+    { topic: 'Inflasi', detail: 'Inflasi Desember year-on-year 2019–2025 (2024: 1,57%; 2025: 2,92%).', publisher: 'BPS (via Jakarta Globe & Bank Indonesia)' },
+    { topic: 'Pengangguran', detail: 'TPT Agustus 2019–2025 (Agustus 2025: 4,85%); Februari 2025: 4,76%, angkatan kerja 153,05 jt.', publisher: 'BPS — Sakernas, BRS No. 44/05/Th. XXVIII, 5 Mei 2025' },
+    { topic: 'Kemiskinan', detail: 'Maret 2019–2025 (Maret 2025: 8,47%, 23,85 jt jiwa; garis kemiskinan Rp 609.160/kapita/bulan); September 2025: 8,25%.', publisher: 'BPS, rilis 25 Juli 2025 (via ANTARA)' },
+    { topic: 'IPM, harapan hidup, lama sekolah', detail: 'IPM 2020–2025 (2024: 75,02; 2025: 75,90); harapan hidup, harapan lama sekolah, rata-rata lama sekolah per tahun.', publisher: 'BPS — Berita Resmi Statistik IPM 2024 No. 85/11/Th. XXVII, 15 Nov 2024; rilis IPM 2025' },
+    { topic: 'Stunting', detail: '2013: 37,2%; 2018: 30,8%; 2019: 27,7%; 2021: 24,4%; 2022: 21,6%; 2023: 21,5%; 2024: 19,8%.', publisher: 'Kementerian Kesehatan — Riskesdas, SSGI, SKI 2023, SSGI 2024' },
+    { topic: 'Perdagangan barang', detail: '2024: ekspor US$ 264,7 miliar; impor US$ 233,7 miliar (barang, US$ berjalan).', publisher: 'Bank Dunia, World Development Indicators (WDI)' },
+    { topic: 'Melek huruf', detail: '2023: 96,3% penduduk usia 15+ melek huruf (satu titik terverifikasi; tanpa seri tahunan).', publisher: 'BPS — "Persentase Penduduk Buta Huruf, 2021–2023"' },
+    { topic: 'Penduduk provinsi', detail: '29 provinsi, 2023–2024 (pertengahan tahun).', publisher: 'BPS (dikutip Jurnal TRANSFORMASI Vol. 21 No. 1, 2025, Tabel 2)' },
+    { topic: 'Pengangguran provinsi', detail: '2024: Jawa Barat 6,75%; Banten 6,68%; Sumatera Utara 5,60% (tiga provinsi terverifikasi).', publisher: 'BPS (dikutip jurnal-jurnal 2024–2026)' },
   ],
 };
 
-// Kepadatan penduduk (jiwa/km2) dihitung dari populasi dan luas.
-export function density(p) {
-  return Math.round((p.pop * 1e6) / p.area);
-}
-
-// Nilai seri tahunan untuk indikator tertentu.
-export function series(key) {
-  return DATA.meta.years.map((y, i) => ({ year: y, value: DATA.yearly[key][i] }));
+// Pertumbuhan penduduk provinsi 2023→2024 (%, dihitung dari angka BPS).
+export function provGrowth(p) {
+  return ((p.pop2024 - p.pop2023) / p.pop2023) * 100;
 }
 
 export function fmt(n, digits = 1) {
   return n.toLocaleString('id-ID', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+// Nilai terakhir dari sebuah seri [{year, value}].
+export function last(points) {
+  return points[points.length - 1];
 }
